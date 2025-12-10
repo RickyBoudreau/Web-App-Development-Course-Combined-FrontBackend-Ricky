@@ -1,0 +1,261 @@
+-- Drop and recreate database
+DROP DATABASE IF EXISTS frontdash;
+CREATE DATABASE frontdash;
+USE frontdash;
+
+-- Create tables (exactly as in your provided code)
+CREATE TABLE login_credentials (
+    username VARCHAR(255) PRIMARY KEY,
+    hashed_password VARCHAR(255) NOT NULL,
+    usertype INT NOT NULL
+);
+
+CREATE TABLE staff (
+    staff_id VARCHAR(255) PRIMARY KEY DEFAULT (UUID()),
+    role_id INT NOT NULL,
+    first_name VARCHAR(255) NOT NULL,
+    last_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(20),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE restaurants (
+    restaurant_id VARCHAR(255) PRIMARY KEY DEFAULT (UUID()),
+    owner_id VARCHAR(255) NOT NULL,
+    restaurant_name VARCHAR(255) NOT NULL,
+    cuisine_type VARCHAR(100),
+    email VARCHAR(255) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    human_contact_name VARCHAR(255),
+    street VARCHAR(255),
+    city VARCHAR(100),
+    state VARCHAR(50),
+    zip VARCHAR(20),
+    force_closed BOOLEAN DEFAULT FALSE,
+    profile_picture_ref TEXT,
+    FOREIGN KEY (owner_id) REFERENCES staff(staff_id)
+);
+
+CREATE TABLE restaurant_hours (
+    hours_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id VARCHAR(36) NOT NULL,
+    weekday INT NOT NULL,
+    opens_at TIME,
+    closes_at TIME,
+    is_closed BOOLEAN DEFAULT FALSE,
+    FOREIGN KEY (restaurant_id) REFERENCES restaurants(restaurant_id),
+    UNIQUE KEY unique_restaurant_weekday (restaurant_id, weekday)
+);
+
+CREATE TABLE menu_items (
+    menu_item_id VARCHAR(255) PRIMARY KEY DEFAULT (UUID()),
+    restaurant_id VARCHAR(255) NOT NULL,
+    category VARCHAR(100),
+    food_name VARCHAR(255) NOT NULL,
+    food_description TEXT,
+    price DECIMAL(10,2) NOT NULL,
+    is_available BOOLEAN DEFAULT TRUE,
+    is_deleted BOOLEAN DEFAULT FALSE,
+    item_picture_ref TEXT,
+    allergens TEXT,
+    FOREIGN KEY (restaurant_id) REFERENCES restaurants(restaurant_id)
+);
+
+CREATE TABLE withdraw (
+    restaurant_id VARCHAR(255) PRIMARY KEY,
+    withdraw_description TEXT,
+    withdraw_status VARCHAR(50) DEFAULT 'pending',
+    deny_reason TEXT,
+    requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    decision_at TIMESTAMP NULL,
+    FOREIGN KEY (restaurant_id) REFERENCES restaurants(restaurant_id)
+);
+
+-- ----------------------------------------------------------------
+-- Orders and Order Items (anonymous orders — NO customers table or customer references)
+-- Style follows your existing table conventions (VARCHAR PK DEFAULT (UUID()), timestamps)
+-- ----------------------------------------------------------------
+
+CREATE TABLE orders (
+    order_id VARCHAR(255) PRIMARY KEY DEFAULT (UUID()),
+    restaurant_id VARCHAR(255) NOT NULL,
+    order_status VARCHAR(50) NOT NULL DEFAULT 'placed',
+    total_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    payment_method VARCHAR(50),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (restaurant_id) REFERENCES restaurants(restaurant_id)
+);
+
+CREATE TABLE order_items (
+    order_item_id VARCHAR(255) PRIMARY KEY DEFAULT (UUID()),
+    order_id VARCHAR(255) NOT NULL,
+    menu_item_id VARCHAR(255) NULL,
+    quantity INT NOT NULL DEFAULT 1,
+    unit_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    line_total DECIMAL(12,2) AS (quantity * unit_price) STORED,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+    FOREIGN KEY (menu_item_id) REFERENCES menu_items(menu_item_id)
+);
+
+-- ----------------------------------------------------------------
+-- Sample seed data: login/staff/restaurants/menu_items (keeps your original sample + adds menu items)
+-- ----------------------------------------------------------------
+
+INSERT INTO login_credentials (username, hashed_password, usertype) 
+VALUES 
+('testrestaurant', 'password123', 1),
+('admin', 'admin123', 0),
+('staff1', 'staff123', 2);
+
+INSERT INTO staff (staff_id, role_id, first_name, last_name, email, phone) 
+VALUES ('staff-001', 1, 'John', 'Doe', 'john@test.com', '555-0001');
+
+-- FIXED: Now using restaurant_name instead of name
+INSERT INTO restaurants (restaurant_id, owner_id, restaurant_name, cuisine_type, email, phone, human_contact_name) 
+VALUES ('rest-001', 'staff-001', 'Test Restaurant', 'Italian', 'test@restaurant.com', '555-0001', 'John Doe');
+
+-- 7 days of restaurant hours for rest-001
+INSERT INTO restaurant_hours (restaurant_id, weekday, opens_at, closes_at, is_closed)
+VALUES
+-- Sunday (0) - Closed
+('rest-001', 0, NULL, NULL, TRUE),
+-- Monday (1)
+('rest-001', 1, '11:00:00', '22:00:00', FALSE),
+-- Tuesday (2)
+('rest-001', 2, '11:00:00', '22:00:00', FALSE),
+-- Wednesday (3)
+('rest-001', 3, '11:00:00', '22:00:00', FALSE),
+-- Thursday (4)
+('rest-001', 4, '11:00:00', '23:00:00', FALSE),
+-- Friday (5)
+('rest-001', 5, '11:00:00', '23:30:00', FALSE),
+-- Saturday (6)
+('rest-001', 6, '12:00:00', '23:30:00', FALSE);
+
+
+-- Add some menu items to reference in orders
+INSERT INTO menu_items (menu_item_id, restaurant_id, category, food_name, food_description, price, is_available)
+VALUES
+('mi-001', 'rest-001', 'Pizza', 'Margherita Pizza', 'Classic margherita with fresh basil', 12.50, TRUE),
+('mi-002', 'rest-001', 'Pasta', 'Spaghetti Carbonara', 'Creamy carbonara with pancetta', 14.00, TRUE),
+('mi-003', 'rest-001', 'Salad', 'Caesar Salad', 'Romaine, parmesan, croutons', 8.00, TRUE),
+('mi-004', 'rest-001', 'Dessert', 'Tiramisu', 'Classic tiramisu', 6.50, TRUE),
+('mi-005', 'rest-001', 'Sides', 'Garlic Bread', 'Toasted garlic bread', 4.00, TRUE);
+
+-- ----------------------------------------------------------------
+-- NOTE: No customers table — orders are anonymous. Seed orders below therefore do NOT reference customers.
+-- We still insert 10 orders and their order_items so stats have meaningful data.
+-- ----------------------------------------------------------------
+
+-- Order 1
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-001', 'rest-001', 'completed', 20.50, 'card', '2025-09-01 12:10:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-001', 'order-001', 'mi-001', 1, 12.50, '2025-09-01 12:10:00'),
+       ('oi-002', 'order-001', 'mi-005', 2, 4.00,  '2025-09-01 12:10:00');
+
+-- Order 2
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-002', 'rest-001', 'completed', 20.50, 'cash', '2025-09-02 18:30:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-003', 'order-002', 'mi-002', 1, 14.00, '2025-09-02 18:30:00'),
+       ('oi-004', 'order-002', 'mi-004', 1, 6.50,  '2025-09-02 18:30:00');
+
+-- Order 3
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-003', 'rest-001', 'completed', 25.00, 'card', '2025-09-03 13:05:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-005', 'order-003', 'mi-001', 2, 12.50, '2025-09-03 13:05:00');
+
+-- Order 4
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-004', 'rest-001', 'completed', 12.00, 'card', '2025-09-04 11:20:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-006', 'order-004', 'mi-003', 1, 8.00, '2025-09-04 11:20:00'),
+       ('oi-007', 'order-004', 'mi-005', 1, 4.00, '2025-09-04 11:20:00');
+
+-- Order 5
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-005', 'rest-001', 'completed', 32.00, 'card', '2025-09-05 19:45:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-008', 'order-005', 'mi-002', 2, 14.00, '2025-09-05 19:45:00'),
+       ('oi-009', 'order-005', 'mi-005', 1, 4.00,  '2025-09-05 19:45:00');
+
+-- Order 6
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-006', 'rest-001', 'completed', 20.50, 'card', '2025-09-06 12:00:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-010', 'order-006', 'mi-001', 1, 12.50, '2025-09-06 12:00:00'),
+       ('oi-011', 'order-006', 'mi-003', 1, 8.00,  '2025-09-06 12:00:00');
+
+-- Order 7
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-007', 'rest-001', 'completed', 25.00, 'card', '2025-09-07 20:10:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-012', 'order-007', 'mi-004', 2, 6.50,  '2025-09-07 20:10:00'),
+       ('oi-013', 'order-007', 'mi-005', 3, 4.00,  '2025-09-07 20:10:00');
+
+-- Order 8
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-008', 'rest-001', 'completed', 33.00, 'cash', '2025-09-08 17:00:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-014', 'order-008', 'mi-001', 1, 12.50, '2025-09-08 17:00:00'),
+       ('oi-015', 'order-008', 'mi-002', 1, 14.00, '2025-09-08 17:00:00'),
+       ('oi-016', 'order-008', 'mi-004', 1, 6.50,  '2025-09-08 17:00:00');
+
+-- Order 9
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-009', 'rest-001', 'completed', 24.00, 'card', '2025-09-09 13:30:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-017', 'order-009', 'mi-003', 3, 8.00, '2025-09-09 13:30:00');
+
+-- Order 10
+INSERT INTO orders (order_id, restaurant_id, order_status, total_amount, payment_method, created_at)
+VALUES ('order-010', 'rest-001', 'completed', 23.00, 'card', '2025-09-10 20:50:00');
+
+INSERT INTO order_items (order_item_id, order_id, menu_item_id, quantity, unit_price, created_at)
+VALUES ('oi-018', 'order-010', 'mi-001', 1, 12.50, '2025-09-10 20:50:00'),
+       ('oi-019', 'order-010', 'mi-005', 1, 4.00,  '2025-09-10 20:50:00'),
+       ('oi-020', 'order-010', 'mi-004', 1, 6.50,  '2025-09-10 20:50:00');
+
+-- ----------------------------------------------------------------
+-- Removed customers table and related updates/queries (orders are anonymous).
+-- ----------------------------------------------------------------
+
+-- ----------------------------------------------------------------
+-- Quick verification queries (counts / sums / top items)
+-- ----------------------------------------------------------------
+
+-- total orders inserted
+SELECT COUNT(*) AS total_orders FROM orders;
+
+-- total revenue across inserted orders
+SELECT COALESCE(SUM(total_amount),0) AS total_revenue FROM orders;
+
+-- top items by quantity sold (for restaurant rest-001)
+SELECT oi.menu_item_id, mi.food_name, SUM(oi.quantity) AS qty_sold
+FROM order_items oi
+LEFT JOIN menu_items mi ON mi.menu_item_id = oi.menu_item_id
+LEFT JOIN orders o ON o.order_id = oi.order_id
+WHERE o.restaurant_id = 'rest-001'
+GROUP BY oi.menu_item_id, mi.food_name
+ORDER BY qty_sold DESC;
+
+-- recent anonymous orders (for restaurant rest-001)
+SELECT o.order_id, o.created_at, o.total_amount, o.payment_method, o.order_status
+FROM orders o
+WHERE o.restaurant_id = 'rest-001'
+ORDER BY o.created_at DESC
+LIMIT 20;
